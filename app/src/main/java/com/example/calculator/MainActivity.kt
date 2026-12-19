@@ -248,7 +248,6 @@ fontWeight = FontWeight.Medium
 }
 }
 }
-}
 val hopOffset = abs(sin(hopPhase * PI)).toFloat() * 24f
 val waveY = (sin(progress * 2.0 * PI) * 0.5 + 0.5).toFloat()
 val posX = (16f + progress * maxXPx).roundToInt()
