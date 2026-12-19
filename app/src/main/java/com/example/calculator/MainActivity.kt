@@ -229,5 +229,52 @@ private fun CalculatorScreen(
             title = { Text(text = "Цвет темы", fontSize = 20.sp) },
             text = {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
+columns = GridCells.Fixed(2),
+modifier = Modifier
+.fillMaxWidth()
+.height(340.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp),
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+items(CalcPalettes, key = { it.id }) { item ->
+val isSelected = item.id == palette.id
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(14.dp))
+.background(item.background)
+.border(
+width = if (isSelected) 2.dp else 1.dp,
+color = if (isSelected) item.text else item.utility,
+shape = RoundedCornerShape(14.dp)
+)
+.clickable { onSelectPalette(item) }
+.padding(horizontal = 10.dp, vertical = 12.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Box(
+modifier = Modifier
+.size(22.dp)
+.clip(CircleShape)
+.background(item.operator)
+)
+Text(
+text = item.title,
+color = item.text,
+fontSize = 13.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+}
+}
+},
+confirmButton = {
+TextButton(onClick = { showSettings = false }) {
+Text(text = "Готово", color = palette.text)
+}
+}
+)
+}
+}
