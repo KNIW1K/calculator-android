@@ -1,3 +1,99 @@
+package com.example.calculator
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+data class CalcPalette(
+val id: String,
+val title: String,
+val background: Color,
+val surface: Color,
+val accent: Color,
+val text: Color = Color(0xFFF5F5F7),
+val muted: Color = Color(0xFF9A9AA2)
+)
+private val CalcPalettes = listOf(
+CalcPalette("mono", "Чёрно-серый", Color(0xFF0E0E10), Color(0xFF1F1F23), Color(0xFF9E9EA8)),
+CalcPalette("oled", "Чистый чёрный", Color(0xFF000000), Color(0xFF18181A), Color(0xFFB5B5BE)),
+CalcPalette("amber", "Янтарный", Color(0xFF0D0E11), Color(0xFF1E2026), Color(0xFFFF9F1C)),
+CalcPalette("crimson", "Рубиновый", Color(0xFF110D0F), Color(0xFF241B1F), Color(0xFFE5484D)),
+CalcPalette("rose", "Розовый", Color(0xFF110D11), Color(0xFF241B23), Color(0xFFEC5B99)),
+CalcPalette("coral", "Коралловый", Color(0xFF110E0D), Color(0xFF251E1B), Color(0xFFFF785A)),
+CalcPalette("gold", "Золотой", Color(0xFF110F0B), Color(0xFF242017), Color(0xFFE3B341)),
+CalcPalette("lime", "Лаймовый", Color(0xFF0D110B), Color(0xFF1C2418), Color(0xFF8CD147)),
+CalcPalette("emerald", "Изумрудный", Color(0xFF0B110F), Color(0xFF182420), Color(0xFF2CC295)),
+CalcPalette("mint", "Мятный", Color(0xFF0B1111), Color(0xFF172424), Color(0xFF38CFC2)),
+CalcPalette("cyan", "Бирюзовый", Color(0xFF0B1013), Color(0xFF172229), Color(0xFF22B8CF)),
+CalcPalette("ocean", "Синий", Color(0xFF0B0F14), Color(0xFF18202B), Color(0xFF4C9AFF)),
+CalcPalette("indigo", "Индиго", Color(0xFF0D0D14), Color(0xFF1D1D2C), Color(0xFF748FFC)),
+CalcPalette("violet", "Фиолетовый", Color(0xFF100D14), Color(0xFF221B2B), Color(0xFF9775FA)),
+CalcPalette("plum", "Сливовый", Color(0xFF120C11), Color(0xFF261A24), Color(0xFFD663A8)),
+CalcPalette("coffee", "Кофейный", Color(0xFF110E0C), Color(0xFF241E1A), Color(0xFFC49A76))
+)
+private const val PREFS_NAME = "calc_settings"
+private const val KEY_PALETTE = "palette_id"
+class MainActivity : ComponentActivity() {
+override fun onCreate(savedInstanceState: Bundle?) {
+enableEdgeToEdge(
+statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+)
+super.onCreate(savedInstanceState)
+setContent {
+val context = LocalContext.current
+val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+var paletteId by remember {
+mutableStateOf(prefs.getString(KEY_PALETTE, CalcPalettes.first().id) ?: CalcPalettes.first().id)
+}
+val palette = CalcPalettes.firstOrNull { it.id == paletteId } ?: CalcPalettes.first()
+MaterialTheme(
+colorScheme = darkColorScheme(
+background = palette.background,
+surface = palette.surface,
+onBackground = palette.text,
 onSurface = palette.text
 )
 ) {
@@ -248,6 +344,7 @@ fontWeight = FontWeight.Medium
 }
 }
 }
+}
 val hopOffset = abs(sin(hopPhase * PI)).toFloat() * 24f
 val waveY = (sin(progress * 2.0 * PI) * 0.5 + 0.5).toFloat()
 val posX = (16f + progress * maxXPx).roundToInt()
@@ -266,8 +363,21 @@ scaleX = if (facingRight) 1f else -1f
 )
 }
 if (showSettings) {
+SettingsDialog(
+palette = palette,
+onSelectPalette = onSelectPalette,
+onDismiss = { showSettings = false }
+)
+}
+}
+@Composable
+private fun SettingsDialog(
+palette: CalcPalette,
+onSelectPalette: (CalcPalette) -> Unit,
+onDismiss: () -> Unit
+) {
 AlertDialog(
-onDismissRequest = { showSettings = false },
+onDismissRequest = onDismiss,
 containerColor = palette.surface,
 titleContentColor = palette.text,
 textContentColor = palette.text,
@@ -282,7 +392,27 @@ verticalArrangement = Arrangement.spacedBy(8.dp),
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
 items(CalcPalettes, key = { it.id }) { item ->
-val isSelected = item.id == palette.id
+PaletteItemRow(
+item = item,
+isSelected = item.id == palette.id,
+onClick = { onSelectPalette(item) }
+)
+}
+}
+},
+confirmButton = {
+TextButton(onClick = onDismiss) {
+Text(text = "Готово", color = palette.accent)
+}
+}
+)
+}
+@Composable
+private fun PaletteItemRow(
+item: CalcPalette,
+isSelected: Boolean,
+onClick: () -> Unit
+) {
 Row(
 modifier = Modifier
 .fillMaxWidth()
@@ -293,7 +423,7 @@ width = if (isSelected) 2.dp else 1.dp,
 color = if (isSelected) item.accent else item.surface,
 shape = RoundedCornerShape(14.dp)
 )
-.clickable { onSelectPalette(item) }
+.clickable(onClick = onClick)
 .padding(horizontal = 10.dp, vertical = 12.dp),
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -310,16 +440,6 @@ color = item.text,
 fontSize = 13.sp,
 maxLines = 1,
 overflow = TextOverflow.Ellipsis
-)
-}
-}
-}
-},
-confirmButton = {
-TextButton(onClick = { showSettings = false }) {
-Text(text = "Готово", color = palette.accent)
-}
-}
 )
 }
 }
