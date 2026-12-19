@@ -76,7 +76,8 @@ class CalculatorEngine {
     fun onEquals(state: CalcState): CalcState {
         if (state.display == "Ошибка") return CalcState()
         var raw = toRaw(state.display)
-        while (raw.isNotEmpty() && raw.last() in operators) {
+        while (raw.isNotEmpty() && raw.last().toString() in operators) {
+
             raw = raw.dropLast(1)
         }
         if (raw.isEmpty()) return CalcState()
