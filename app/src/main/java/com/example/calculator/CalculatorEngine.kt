@@ -1,314 +1,373 @@
 package com.example.calculator
 
-import java.math.BigDecimal
-import java.math.MathContext
-import java.math.RoundingMode
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
-import kotlin.math.tan
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-data class CalcState(
-    val display: String = "0",
-    val expression: String = "",
-    val justEvaluated: Boolean = false
+private data class CalcPalette(
+    val id: String,
+    val title: String,
+    val background: Color,
+    val surface: Color,
+    val accent: Color,
+    val text: Color = Color(0xFFF5F5F7),
+    val muted: Color = Color(0xFF9A9AA2)
 )
 
-class CalculatorEngine {
-    private val operators = setOf("+", "-", "*", "/", "^")
-    private val functions = setOf("sin", "cos", "tan", "sqrt")
+private val CalcPalettes = listOf(
+    CalcPalette("mono", "Чёрно-серый", Color(0xFF0E0E10), Color(0xFF1F1F23), Color(0xFF9E9EA8)),
+    CalcPalette("oled", "Чистый чёрный", Color(0xFF000000), Color(0xFF18181A), Color(0xFFB5B5BE)),
+    CalcPalette("amber", "Янтарный", Color(0xFF0D0E11), Color(0xFF1E2026), Color(0xFFFF9F1C)),
+    CalcPalette("crimson", "Рубиновый", Color(0xFF110D0F), Color(0xFF241B1F), Color(0xFFE5484D)),
+    CalcPalette("rose", "Розовый", Color(0xFF110D11), Color(0xFF241B23), Color(0xFFEC5B99)),
+    CalcPalette("coral", "Коралловый", Color(0xFF110E0D), Color(0xFF251E1B), Color(0xFFFF785A)),
+    CalcPalette("gold", "Золотой", Color(0xFF110F0B), Color(0xFF242017), Color(0xFFE3B341)),
+    CalcPalette("lime", "Лаймовый", Color(0xFF0D110B), Color(0xFF1C2418), Color(0xFF8CD147)),
+    CalcPalette("emerald", "Изумрудный", Color(0xFF0B110F), Color(0xFF182420), Color(0xFF2CC295)),
+    CalcPalette("mint", "Мятный", Color(0xFF0B1111), Color(0xFF172424), Color(0xFF38CFC2)),
+    CalcPalette("cyan", "Бирюзовый", Color(0xFF0B1013), Color(0xFF172229), Color(0xFF22B8CF)),
+    CalcPalette("ocean", "Синий", Color(0xFF0B0F14), Color(0xFF18202B), Color(0xFF4C9AFF)),
+    CalcPalette("indigo", "Индиго", Color(0xFF0D0D14), Color(0xFF1D1D2C), Color(0xFF748FFC)),
+    CalcPalette("violet", "Фиолетовый", Color(0xFF100D14), Color(0xFF221B2B), Color(0xFF9775FA)),
+    CalcPalette("plum", "Сливовый", Color(0xFF120C11), Color(0xFF261A24), Color(0xFFD663A8)),
+    CalcPalette("coffee", "Кофейный", Color(0xFF110E0C), Color(0xFF241E1A), Color(0xFFC49A76))
+)
 
-    fun onToken(state: CalcState, token: String): CalcState {
-        val base = when {
-            state.display == "Ошибка" -> ""
-            state.justEvaluated && (token in operators || token == "!" || token == ")") -> state.display
-            state.justEvaluated -> ""
-            state.display == "0" && state.expression.isEmpty() -> ""
-            else -> state.display
-        }
+private const val PREFS_NAME = "calc_settings"
+private const val KEY_PALETTE = "palette_id"
 
-        val next = when (token) {
-            "." -> appendDot(base)
-            in "0".."9" -> base + token
-            in operators -> appendOperator(base, token)
-            "!" -> if (base.isNotEmpty() && (base.last().isDigit() || base.last() == ')' || base.last() == '!')) {
-                "$base!"
-            } else {
-                base
-            }
-            "(" -> if (base.isNotEmpty() && needsImplicitMultiply(base)) "$base*(" else "$base("
-            ")" -> appendClosingParen(base)
-            "sin", "cos", "tan", "sqrt" -> {
-                val prefix = if (base.isNotEmpty() && needsImplicitMultiply(base)) "$base*" else base
-                "$prefix$token("
-            }
-            else -> base
-        }
-
-        return CalcState(
-            display = if (next.isEmpty()) "0" else formatForScreen(next),
-            expression = if (state.justEvaluated && token !in operators && token != "!" && token != ")") {
-                ""
-            } else {
-                state.expression
-            },
-            justEvaluated = false
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-    }
-
-    fun onClear(): CalcState = CalcState()
-
-    fun onBackspace(state: CalcState): CalcState {
-        if (state.justEvaluated || state.display == "Ошибка") return CalcState()
-        val raw = toRaw(state.display)
-        if (raw == "0" || raw.isEmpty()) return CalcState()
-
-        val trimmed = when {
-            raw.endsWith("sqrt(") -> raw.dropLast(5)
-            raw.endsWith("sin(") || raw.endsWith("cos(") || raw.endsWith("tan(") -> raw.dropLast(4)
-            else -> raw.dropLast(1)
-        }
-        return state.copy(display = if (trimmed.isEmpty()) "0" else formatForScreen(trimmed))
-    }
-
-    fun onEquals(state: CalcState): CalcState {
-        if (state.display == "Ошибка") return CalcState()
-        var raw = toRaw(state.display)
-        while (raw.isNotEmpty() && raw.last().toString() in operators) {
-
-            raw = raw.dropLast(1)
-        }
-        if (raw.isEmpty()) return CalcState()
-
-        val openCount = raw.count { it == '(' } - raw.count { it == ')' }
-        if (openCount > 0) {
-            raw += ")".repeat(openCount)
-        }
-
-        val prettyExpr = "${formatForScreen(raw)} ="
-        val value = evaluate(raw)
-            ?: return CalcState(display = "Ошибка", expression = prettyExpr, justEvaluated = true)
-
-        return CalcState(
-            display = formatNumber(value),
-            expression = prettyExpr,
-            justEvaluated = true
-        )
-    }
-
-    private fun toRaw(screen: String): String = screen
-        .replace("×", "*")
-        .replace("÷", "/")
-        .replace("−", "-")
-        .replace("√(", "sqrt(")
-
-    private fun formatForScreen(raw: String): String = raw
-        .replace("*", "×")
-        .replace("/", "÷")
-        .replace("-", "−")
-        .replace("sqrt(", "√(")
-
-    private fun needsImplicitMultiply(s: String): Boolean {
-        val last = s.last()
-        return last.isDigit() || last == ')' || last == '!' || last == '.'
-    }
-
-    private fun appendDot(base: String): String {
-        val currentNumber = base.takeLastWhile { it.isDigit() || it == '.' }
-        if (currentNumber.contains('.')) return base
-        return if (currentNumber.isEmpty()) {
-            val prefix = if (base.isNotEmpty() && (base.last() == ')' || base.last() == '!')) "$base*" else base
-            "${prefix}0."
-        } else {
-            "$base."
-        }
-    }
-
-    private fun appendOperator(base: String, op: String): String {
-        if (base.isEmpty()) return if (op == "-") "-" else "0$op"
-        val last = base.last()
-        if (last == '(') return if (op == "-") "$base-" else base
-        if (last.toString() in operators) {
-            if (base.length == 1 && base == "-") return base
-            if (base.length >= 2 && base[base.length - 2] == '(' && last == '-') return base
-            return base.dropLast(1) + op
-        }
-        return base + op
-    }
-
-    private fun appendClosingParen(base: String): String {
-        val balance = base.count { it == '(' } - base.count { it == ')' }
-        if (balance <= 0 || base.isEmpty()) return base
-        val last = base.last()
-        if (last == '(' || last.toString() in operators) return base
-        return "$base)"
-    }
-
-    private fun evaluate(expr: String): Double? {
-        val tokens = tokenize(expr) ?: return null
-        val rpn = toRpn(tokens) ?: return null
-        val stack = ArrayDeque<Double>()
-
-        for (tok in rpn) {
-            when {
-                tok[0].isDigit() || tok[0] == '.' -> {
-                    val num = tok.toDoubleOrNull() ?: return null
-                    stack.addLast(num)
-                }
-                tok == "u-" -> {
-                    val a = stack.removeLastOrNull() ?: return null
-                    stack.addLast(-a)
-                }
-                tok == "!" -> {
-                    val a = stack.removeLastOrNull() ?: return null
-                    val f = factorial(a) ?: return null
-                    stack.addLast(f)
-                }
-                tok in functions -> {
-                    val a = stack.removeLastOrNull() ?: return null
-                    val res = applyFunction(tok, a) ?: return null
-                    stack.addLast(res)
-                }
-                tok in operators -> {
-                    val b = stack.removeLastOrNull() ?: return null
-                    val a = stack.removeLastOrNull() ?: return null
-                    val res = applyBinary(tok, a, b) ?: return null
-                    stack.addLast(res)
-                }
-                else -> return null
+        super.onCreate(savedInstanceState)
+        setContent {
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+            var paletteId by remember {
+                mutableStateOf(prefs.getString(KEY_PALETTE, CalcPalettes.first().id) ?: CalcPalettes.first().id)
             }
-        }
+            val palette = CalcPalettes.firstOrNull { it.id == paletteId } ?: CalcPalettes.first()
 
-        if (stack.size != 1) return null
-        val result = stack.last()
-        return if (result.isFinite()) result else null
-    }
-
-    private fun tokenize(expr: String): List<String>? {
-        val result = mutableListOf<String>()
-        var i = 0
-        while (i < expr.length) {
-            val c = expr[i]
-            when {
-                c.isDigit() || c == '.' -> {
-                    val start = i
-                    while (i < expr.length && (expr[i].isDigit() || expr[i] == '.')) i++
-                    result.add(expr.substring(start, i))
-                }
-                c.isLetter() -> {
-                    val start = i
-                    while (i < expr.length && expr[i].isLetter()) i++
-                    val word = expr.substring(start, i)
-                    if (word !in functions) return null
-                    result.add(word)
-                }
-                c == '(' || c == ')' || c == '!' || c.toString() in operators -> {
-                    val prev = result.lastOrNull()
-                    val isUnaryMinus = c == '-' && (
-                        prev == null || prev == "(" || prev in operators || prev == "u-"
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = palette.background,
+                    surface = palette.surface,
+                    onBackground = palette.text,
+                    onSurface = palette.text
+                )
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = palette.background
+                ) {
+                    CalculatorScreen(
+                        palette = palette,
+                        onSelectPalette = { selected ->
+                            paletteId = selected.id
+                            prefs.edit().putString(KEY_PALETTE, selected.id).apply()
+                        }
                     )
-                    result.add(if (isUnaryMinus) "u-" else c.toString())
-                    i++
-                }
-                else -> return null
-            }
-        }
-        return result
-    }
-
-    private fun precedence(op: String): Int = when (op) {
-        "+", "-" -> 1
-        "*", "/" -> 2
-        "u-" -> 3
-        "^" -> 4
-        "!" -> 5
-        else -> 0
-    }
-
-    private fun isRightAssociative(op: String): Boolean = op == "^" || op == "u-"
-
-    private fun toRpn(tokens: List<String>): List<String>? {
-        val output = mutableListOf<String>()
-        val ops = ArrayDeque<String>()
-
-        for (tok in tokens) {
-            when {
-                tok[0].isDigit() || tok[0] == '.' -> output.add(tok)
-                tok == "!" -> output.add(tok)
-                tok in functions || tok == "(" -> ops.addLast(tok)
-                tok in operators || tok == "u-" -> {
-                    while (ops.isNotEmpty()) {
-                        val top = ops.last()
-                        val shouldPop = (top in operators || top == "u-") && (
-                            precedence(top) > precedence(tok) ||
-                                (precedence(top) == precedence(tok) && !isRightAssociative(tok))
-                        )
-                        if (shouldPop) output.add(ops.removeLast()) else break
-                    }
-                    ops.addLast(tok)
-                }
-                tok == ")" -> {
-                    while (ops.isNotEmpty() && ops.last() != "(") {
-                        output.add(ops.removeLast())
-                    }
-                    if (ops.isEmpty()) return null
-                    ops.removeLast()
-                    if (ops.isNotEmpty() && ops.last() in functions) {
-                        output.add(ops.removeLast())
-                    }
                 }
             }
         }
-
-        while (ops.isNotEmpty()) {
-            val top = ops.removeLast()
-            if (top == "(" || top == ")") return null
-            output.add(top)
-        }
-        return output
     }
+}
 
-    private fun applyFunction(fn: String, x: Double): Double? = when (fn) {
-        "sqrt" -> if (x < 0.0) null else sqrt(x)
-        "sin" -> cleanTrig(sin(Math.toRadians(x)))
-"cos" -> cleanTrig(cos(Math.toRadians(x)))
-"tan" -> {
-val c = cos(Math.toRadians(x))
-if (abs(c) < 1e-12) null else cleanTrig(tan(Math.toRadians(x)))
+@Composable
+private fun CalculatorScreen(
+    palette: CalcPalette,
+    onSelectPalette: (CalcPalette) -> Unit
+) {
+    val engine = remember { CalculatorEngine() }
+    var state by remember { mutableStateOf(CalcState()) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showScientific by remember { mutableStateOf(false) }
+
+    val scientificRows = listOf(
+        listOf("sin", "cos", "tan", "√"),
+        listOf("(", ")", "xʸ", "n!")
+    )
+
+    val mainRows = listOf(
+        listOf("AC", "⌫", "%", "÷"),
+        listOf("7", "8", "9", "×"),
+        listOf("4", "5", "6", "−"),
+        listOf("1", "2", "3", "+"),
+        listOf("SCI", "0", ".", "=")
+    )
+
+    val accentLabels = setOf("AC", "⌫", "%", "÷", "×", "−", "+")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable { showSettings = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "⚙", color = palette.muted, fontSize = 20.sp)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.Bottom,
+            horizontalAlignment = Alignment.End
+        ) {
+            if (state.expression.isNotEmpty()) {
+                Text(
+                    text = state.expression,
+                    color = palette.muted,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    textAlign = TextAlign.End,
+                    maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            Text(
+                text = state.display,
+                color = palette.text,
+                fontSize = 62.sp,
+                lineHeight = 68.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.End,
+                maxLines = 3
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        AnimatedVisibility(
+            visible = showScientific,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                scientificRows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        row.forEach { label ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        state = when (label) {
+                                            "xʸ" -> engine.onToken(state, "^")
+                                            "√" -> engine.onToken(state, "sqrt")
+                                            "n!" -> engine.onToken(state, "!")
+                                            else -> engine.onToken(state, label)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = palette.muted,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        mainRows.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                row.forEach { label ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (label) {
+                            "=" -> {
+                                Box(
+modifier = Modifier
+.size(52.dp)
+.clip(CircleShape)
+.background(palette.accent)
+.clickable { state = engine.onEquals(state) },
+contentAlignment = Alignment.Center
+) {
+Text(
+text = "=",
+color = Color(0xFF0E0E10),
+fontSize = 26.sp,
+fontWeight = FontWeight.SemiBold
+)
 }
-else -> null
 }
-private fun cleanTrig(v: Double): Double = if (abs(v) < 1e-12) 0.0 else v
-private fun applyBinary(op: String, a: Double, b: Double): Double? = when (op) {
-"+" -> a + b
-"-" -> a - b
-"*" -> a * b
-"/" -> if (b == 0.0) null else a / b
-"^" -> a.pow(b)
-else -> null
+"SCI" -> {
+Box(
+modifier = Modifier
+.size(52.dp)
+.clip(CircleShape)
+.clickable { showScientific = !showScientific },
+contentAlignment = Alignment.Center
+) {
+Text(
+text = if (showScientific) "⊠" else "⊞",
+color = palette.accent,
+fontSize = 22.sp,
+fontWeight = FontWeight.Medium
+)
 }
-private fun factorial(x: Double): Double? {
-if (x < 0.0 || x > 170.0) return null
-val n = Math.round(x).toInt()
-if (abs(x - n) > 1e-12) return null
-var acc = 1.0
-for (i in 2..n) {
-acc *= i
 }
-return acc
+else -> {
+val textColor = if (label in accentLabels) palette.accent else palette.text
+val textSize = when {
+label == "AC" -> 19.sp
+label in accentLabels -> 24.sp
+else -> 25.sp
 }
-private fun formatNumber(value: Double): String {
-if (!value.isFinite()) return "Ошибка"
-val clean = if (abs(value) < 1e-12) 0.0 else value
-val bd = BigDecimal.valueOf(clean)
-.round(MathContext(12, RoundingMode.HALF_UP))
-.stripTrailingZeros()
-return if (abs(clean) >= 1e12 || (clean != 0.0 && abs(clean) < 1e-7)) {
-bd.toString()
-} else {
-bd.toPlainString()
+Box(
+modifier = Modifier
+.size(52.dp)
+.clip(CircleShape)
+.clickable {
+state = when (label) {
+"AC" -> engine.onClear()
+"⌫" -> engine.onBackspace(state)
+"+" -> engine.onToken(state, "+")
+"−" -> engine.onToken(state, "-")
+"×" -> engine.onToken(state, "*")
+"÷" -> engine.onToken(state, "/")
+else -> engine.onToken(state, label)
 }
+},
+contentAlignment = Alignment.Center
+) {
+Text(
+text = label,
+color = textColor,
+fontSize = textSize,
+fontWeight = FontWeight.Medium
+)
+}
+}
+}
+}
+}
+}
+}
+}
+if (showSettings) {
+AlertDialog(
+onDismissRequest = { showSettings = false },
+containerColor = palette.surface,
+titleContentColor = palette.text,
+textContentColor = palette.text,
+title = { Text(text = "Цвет темы", fontSize = 20.sp) },
+text = {
+LazyVerticalGrid(
+columns = GridCells.Fixed(2),
+modifier = Modifier
+.fillMaxWidth()
+.height(340.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp),
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+items(CalcPalettes, key = { it.id }) { item ->
+val isSelected = item.id == palette.id
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(14.dp))
+.background(item.background)
+.border(
+width = if (isSelected) 2.dp else 1.dp,
+color = if (isSelected) item.accent else item.surface,
+shape = RoundedCornerShape(14.dp)
+)
+.clickable { onSelectPalette(item) }
+.padding(horizontal = 10.dp, vertical = 12.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Box(
+modifier = Modifier
+.size(22.dp)
+.clip(CircleShape)
+.background(item.accent)
+)
+Text(
+text = item.title,
+color = item.text,
+fontSize = 13.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+}
+}
+},
+confirmButton = {
+TextButton(onClick = { showSettings = false }) {
+Text(text = "Готово", color = palette.accent)
+}
+}
+)
 }
 }
