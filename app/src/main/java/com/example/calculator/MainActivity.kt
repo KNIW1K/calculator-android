@@ -6,12 +6,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,8 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 data class CalcPalette(
@@ -139,59 +138,160 @@ modifier = Modifier
 .fillMaxSize()
 .systemBarsPadding()
 ) {
-val maxXPx = (constraints.maxWidth - 150).coerceAtLeast(1)
-val maxYPx = (constraints.maxHeight - 220).coerceAtLeast(1)
-val transition = rememberInfiniteTransition(label = "runner")
-val progress by transition.animateFloat(
-initialValue = 0f,
-targetValue = 1f,
-animationSpec = infiniteRepeatable(
-animation = tween(durationMillis = 5200, easing = LinearEasing),
-repeatMode = RepeatMode.Reverse
-),
-label = "progress"
-)
-val hopPhase by transition.animateFloat(
-initialValue = 0f,
-targetValue = 1f,
-animationSpec = infiniteRepeatable(
-animation = tween(durationMillis = 360, easing = LinearEasing),
-repeatMode = RepeatMode.Restart
-),
-label = "hop"
-)
-var prevProgress by remember { mutableFloatStateOf(0f) }
+val density = LocalDensity.current
+val petSizeDp = 46.dp
+val dockSizeDp = 54.dp
+val petSizePx = with(density) { petSizeDp.toPx() }
+val dockSizePx = with(density) { dockSizeDp.toPx() }
+val topPadPx = with(density) { 12.dp.toPx() }
+val sidePadPx = with(density) { 20.dp.toPx() }
+val bottomPadPx = with(density) { 12.dp.toPx() }
+val screenW = constraints.maxWidth.toFloat().coerceAtLeast(petSizePx + 1f)
+val screenH = constraints.maxHeight.toFloat().coerceAtLeast(petSizePx + 1f)
+val maxX = (screenW - petSizePx).coerceAtLeast(0f)
+val maxY = (screenH - petSizePx).coerceAtLeast(0f)
+val dockX = (screenW - sidePadPx - dockSizePx).coerceAtLeast(0f)
+val dockY = topPadPx
+val dockPetX = dockX + (dockSizePx - petSizePx) * 0.5f
+val dockPetY = dockY + (dockSizePx - petSizePx) * 0.5f
+val keypadRowsCount = if (showScientific) 7f else 5f
+val keypadHeightPx = with(density) { (keypadRowsCount * 56f).dp.toPx() }
+val keypadTopPx = (screenH - bottomPadPx - keypadHeightPx).coerceIn(0f, maxY)
+val keypadBottomPx = (screenH - bottomPadPx - petSizePx).coerceIn(keypadTopPx, maxY)
+var petX by remember { mutableFloatStateOf(sidePadPx) }
+var petY by remember { mutableFloatStateOf((keypadTopPx + keypadBottomPx) * 0.5f) }
+var velX by remember { mutableFloatStateOf(with(density) { 95.dp.toPx() }) }
+var velY by remember { mutableFloatStateOf(with(density) { 42.dp.toPx() }) }
+var isDragging by remember { mutableStateOf(false) }
+var isThrown by remember { mutableStateOf(false) }
+var isDocked by remember { mutableStateOf(false) }
 var facingRight by remember { mutableStateOf(true) }
-LaunchedEffect(progress) {
-if (progress > prevProgress) facingRight = true
-else if (progress < prevProgress) facingRight = false
-prevProgress = progress
+var hopTime by remember { mutableFloatStateOf(0f) }
+val walkSpeed = with(density) { 95.dp.toPx() }
+val maxThrowSpeed = with(density) { 1900.dp.toPx() }
+val snapDist = with(density) { 48.dp.toPx() }
+LaunchedEffect(screenW, screenH, keypadTopPx, keypadBottomPx) {
+var lastNs = 0L
+while (true) {
+withFrameNanos { nowNs ->
+if (lastNs != 0L) {
+val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+if (isDragging) {
+hopTime = 0f
+} else if (isDocked) {
+petX = dockPetX
+petY = dockPetY
+hopTime = 0f
+} else if (isThrown) {
+petX += velX * dt
+petY += velY * dt
+val damping = Math.pow(0.28, dt.toDouble()).toFloat()
+velX *= damping
+velY *= damping
+if (petX < 0f) {
+petX = 0f
+velX = abs(velX) * 0.78f
+} else if (petX > maxX) {
+petX = maxX
+velX = -abs(velX) * 0.78f
+}
+if (petY < 0f) {
+petY = 0f
+velY = abs(velY) * 0.78f
+} else if (petY > maxY) {
+petY = maxY
+velY = -abs(velY) * 0.78f
+}
+val dDock = hypot(
+(petX + petSizePx * 0.5f) - (dockX + dockSizePx * 0.5f),
+(petY + petSizePx * 0.5f) - (dockY + dockSizePx * 0.5f)
+)
+if (dDock < snapDist * 0.85f) {
+isDocked = true
+isThrown = false
+velX = 0f
+velY = 0f
+petX = dockPetX
+petY = dockPetY
+} else if (hypot(velX, velY) < walkSpeed * 1.15f) {
+isThrown = false
+velX = if (velX >= 0f) walkSpeed else -walkSpeed
+velY = if (velY >= 0f) walkSpeed * 0.45f else -walkSpeed * 0.45f
+}
+if (abs(velX) > 4f) facingRight = velX > 0f
+} else {
+hopTime += dt
+petX += velX * dt
+petY += velY * dt
+if (petX < sidePadPx) {
+petX = sidePadPx
+velX = abs(walkSpeed)
+} else if (petX > (maxX - sidePadPx).coerceAtLeast(sidePadPx)) {
+petX = (maxX - sidePadPx).coerceAtLeast(sidePadPx)
+velX = -abs(walkSpeed)
+}
+if (petY < keypadTopPx) {
+petY += (keypadTopPx - petY) * (dt * 6f).coerceAtMost(1f)
+velY = abs(velY)
+} else if (petY > keypadBottomPx) {
+petY = keypadBottomPx
+velY = -abs(velY)
+}
+facingRight = velX >= 0f
+}
+}
+lastNs = nowNs
+}
+}
 }
 Column(
 modifier = Modifier
 .fillMaxSize()
-.padding(horizontal = 20.dp, vertical = 12.dp),
-verticalArrangement = Arrangement.spacedBy(4.dp)
+.padding(horizontal = 8.dp, vertical = 12.dp),
+verticalArrangement = Arrangement.spacedBy(0.dp)
 ) {
 Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.Start,
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 12.dp),
+horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
 Box(
 modifier = Modifier
-.size(40.dp)
+.size(44.dp)
 .clip(CircleShape)
 .clickable { showSettings = true },
 contentAlignment = Alignment.Center
 ) {
 Text(text = "⚙", color = palette.muted, fontSize = 20.sp)
 }
+Box(
+modifier = Modifier
+.size(dockSizeDp)
+.clip(CircleShape)
+.background(palette.surface.copy(alpha = 0.72f))
+.border(
+width = if (isDocked) 2.dp else 1.dp,
+color = if (isDocked) palette.accent else palette.muted.copy(alpha = 0.45f),
+shape = CircleShape
+),
+contentAlignment = Alignment.Center
+) {
+if (!isDocked) {
+Text(
+text = "⌂",
+color = palette.muted.copy(alpha = 0.7f),
+fontSize = 20.sp
+)
+}
+}
 }
 Column(
 modifier = Modifier
 .weight(1f)
-.fillMaxWidth(),
+.fillMaxWidth()
+.padding(horizontal = 12.dp),
 verticalArrangement = Arrangement.Bottom,
 horizontalAlignment = Alignment.End
 ) {
@@ -222,23 +322,15 @@ visible = showScientific,
 enter = expandVertically() + fadeIn(),
 exit = shrinkVertically() + fadeOut()
 ) {
-Column(
-modifier = Modifier
-.fillMaxWidth()
-.padding(bottom = 2.dp),
-verticalArrangement = Arrangement.spacedBy(4.dp)
-) {
+Column(modifier = Modifier.fillMaxWidth()) {
 scientificRows.forEach { row ->
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.SpaceBetween
-) {
+Row(modifier = Modifier.fillMaxWidth()) {
 row.forEach { label ->
 Box(
 modifier = Modifier
 .weight(1f)
-.height(42.dp)
-.clip(RoundedCornerShape(12.dp))
+.height(46.dp)
+.clip(RoundedCornerShape(14.dp))
 .clickable {
 state = when (label) {
 "xʸ" -> engine.onToken(state, "^")
@@ -267,20 +359,21 @@ modifier = Modifier.fillMaxWidth(),
 verticalAlignment = Alignment.CenterVertically
 ) {
 row.forEach { label ->
-Box(
-modifier = Modifier
-.weight(1f)
-.height(54.dp),
-contentAlignment = Alignment.Center
-) {
 when (label) {
 "=" -> {
 Box(
 modifier = Modifier
+.weight(1f)
+.height(58.dp)
+.clip(RoundedCornerShape(16.dp))
+.clickable { state = engine.onEquals(state) },
+contentAlignment = Alignment.Center
+) {
+Box(
+modifier = Modifier
 .size(52.dp)
 .clip(CircleShape)
-.background(palette.accent)
-.clickable { state = engine.onEquals(state) },
+.background(palette.accent),
 contentAlignment = Alignment.Center
 ) {
 Text(
@@ -291,11 +384,13 @@ fontWeight = FontWeight.SemiBold
 )
 }
 }
+}
 "SCI" -> {
 Box(
 modifier = Modifier
-.size(52.dp)
-.clip(CircleShape)
+.weight(1f)
+.height(58.dp)
+.clip(RoundedCornerShape(16.dp))
 .clickable { showScientific = !showScientific },
 contentAlignment = Alignment.Center
 ) {
@@ -316,8 +411,9 @@ else -> 25.sp
 }
 Box(
 modifier = Modifier
-.size(52.dp)
-.clip(CircleShape)
+.weight(1f)
+.height(58.dp)
+.clip(RoundedCornerShape(16.dp))
 .clickable {
 state = when (label) {
 "AC" -> engine.onClear()
@@ -344,21 +440,79 @@ fontWeight = FontWeight.Medium
 }
 }
 }
+val hopOffset = if (!isDragging && !isThrown && !isDocked) {
+abs(sin(hopTime * 8.5 * PI)).toFloat() * with(density) { 8.dp.toPx() }
+} else {
+0f
 }
-val hopOffset = abs(sin(hopPhase * PI)).toFloat() * 24f
-val waveY = (sin(progress * 2.0 * PI) * 0.5 + 0.5).toFloat()
-val posX = (16f + progress * maxXPx).roundToInt()
-val posY = (110f + waveY * (maxYPx * 0.35f) - hopOffset).roundToInt()
 Image(
 painter = painterResource(id = R.drawable.runner_bunny),
 contentDescription = null,
 contentScale = ContentScale.Crop,
 modifier = Modifier
-.offset { IntOffset(posX, posY) }
-.size(46.dp)
+.offset {
+IntOffset(
+petX.roundToInt(),
+(petY - hopOffset).coerceIn(0f, maxY).roundToInt()
+)
+}
+.size(petSizeDp)
 .clip(CircleShape)
 .graphicsLayer {
 scaleX = if (facingRight) 1f else -1f
+}
+.pointerInput(screenW, screenH, dockX, dockY) {
+val tracker = VelocityTracker()
+detectDragGestures(
+onDragStart = {
+tracker.resetTracking()
+isDragging = true
+isDocked = false
+isThrown = false
+velX = 0f
+velY = 0f
+},
+onDragEnd = {
+isDragging = false
+val dDock = hypot(
+(petX + petSizePx * 0.5f) - (dockX + dockSizePx * 0.5f),
+(petY + petSizePx * 0.5f) - (dockY + dockSizePx * 0.5f)
+)
+if (dDock <= snapDist) {
+isDocked = true
+isThrown = false
+velX = 0f
+velY = 0f
+petX = dockPetX
+petY = dockPetY
+} else {
+val v = tracker.calculateVelocity()
+val vx = v.x.coerceIn(-maxThrowSpeed, maxThrowSpeed)
+val vy = v.y.coerceIn(-maxThrowSpeed, maxThrowSpeed)
+if (hypot(vx, vy) > walkSpeed * 1.6f) {
+isThrown = true
+velX = vx
+velY = vy
+} else {
+isThrown = false
+velX = if (vx >= 0f) walkSpeed else -walkSpeed
+velY = walkSpeed * 0.45f
+}
+}
+},
+onDragCancel = {
+isDragging = false
+},
+onDrag = { change, dragAmount ->
+change.consume()
+tracker.addPosition(change.uptimeMillis, change.position)
+petX = (petX + dragAmount.x).coerceIn(0f, maxX)
+petY = (petY + dragAmount.y).coerceIn(0f, maxY)
+if (abs(dragAmount.x) > 0.5f) {
+facingRight = dragAmount.x > 0f
+}
+}
+)
 }
 )
 }
