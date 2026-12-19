@@ -6,7 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,7 +67,7 @@ fun CalculatorScreen() {
             .fillMaxSize()
             .systemBarsPadding()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
@@ -88,10 +88,12 @@ fun CalculatorScreen() {
         rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 row.forEach { label ->
-                    val weight = if (label == "C" || label == "0") 2f else 1f
+                    val isWide = label == "C" || label == "0"
+                    val weight = if (isWide) 2f else 1f
+                    val ratio = if (isWide) 2.15f else 1f
                     val buttonColor = when (label) {
                         "÷", "×", "−", "+", "=" -> OperatorGray
                         "C", "⌫" -> UtilityGray
@@ -112,14 +114,15 @@ fun CalculatorScreen() {
                         },
                         modifier = Modifier
                             .weight(weight)
-                            .height(72.dp),
-                        shape = RoundedCornerShape(20.dp),
+                            .aspectRatio(ratio),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = buttonColor,
                             contentColor = TextLight
                         )
                     ) {
-                        Text(text = label, fontSize = 24.sp)
+                        Text(text = label, fontSize = 26.sp)
                     }
                 }
             }
