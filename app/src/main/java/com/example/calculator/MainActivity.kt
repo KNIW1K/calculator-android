@@ -2,23 +2,46 @@ package com.example.calculator
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val BackgroundBlack = Color(0xFF121212)
+private val DigitGray = Color(0xFF2A2A2E)
+private val UtilityGray = Color(0xFF3D3D42)
+private val OperatorGray = Color(0xFF5A5A62)
+private val TextLight = Color(0xFFF2F2F7)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = BackgroundBlack,
+                    surface = BackgroundBlack,
+                    onBackground = TextLight,
+                    onSurface = TextLight
+                )
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = BackgroundBlack
+                ) {
                     CalculatorScreen()
                 }
             }
@@ -54,6 +77,7 @@ fun CalculatorScreen() {
         ) {
             Text(
                 text = state.display,
+                color = TextLight,
                 fontSize = 52.sp,
                 lineHeight = 58.sp,
                 textAlign = TextAlign.End,
@@ -68,7 +92,11 @@ fun CalculatorScreen() {
             ) {
                 row.forEach { label ->
                     val weight = if (label == "C" || label == "0") 2f else 1f
-                    val isAccent = label in listOf("÷", "×", "−", "+", "=")
+                    val buttonColor = when (label) {
+                        "÷", "×", "−", "+", "=" -> OperatorGray
+                        "C", "⌫" -> UtilityGray
+                        else -> DigitGray
+                    }
                     Button(
                         onClick = {
                             state = when (label) {
@@ -86,13 +114,10 @@ fun CalculatorScreen() {
                             .weight(weight)
                             .height(72.dp),
                         shape = RoundedCornerShape(20.dp),
-                        colors = if (isAccent) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors()
-                        }
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = buttonColor,
+                            contentColor = TextLight
+                        )
                     ) {
                         Text(text = label, fontSize = 24.sp)
                     }
