@@ -32,15 +32,15 @@ in operators -> appendOperator(base, token)
 base.isNotEmpty() &&
 (base.last().isDigit() || base.last() == ')' || base.last() == '!' || base.last() == '%')
 ) {
-"basetoken"
+base + token
 } else {
 base
 }
-"(" -> if (base.isNotEmpty() && needsImplicitMultiply(base)) "base*(" else "base("
+"(" -> if (base.isNotEmpty() && needsImplicitMultiply(base)) base + "(" else base + "("
 ")" -> appendClosingParen(base)
 "sin", "cos", "tan", "sqrt" -> {
-val prefix = if (base.isNotEmpty() && needsImplicitMultiply(base)) "$base*" else base
-"prefixtoken("
+val prefix = if (base.isNotEmpty() && needsImplicitMultiply(base)) base + "" else base
+prefix + token + "("
 }
 else -> base
 }
@@ -83,7 +83,7 @@ val openCount = raw.count { it == '(' } - raw.count { it == ')' }
 if (openCount > 0) {
 raw += ")".repeat(openCount)
 }
-val prettyExpr = "${formatForScreen(raw)} ="
+val prettyExpr = formatForScreen(raw) + " ="
 val value = evaluate(raw)
 ?: return CalcState(display = "Ошибка", expression = prettyExpr, justEvaluated = true)
 return CalcState(
@@ -114,22 +114,22 @@ val prefix = if (
 base.isNotEmpty() &&
 (base.last() == ')' || base.last() == '!' || base.last() == '%')
 ) {
-"$base*"
+base + "*"
 } else {
 base
 }
-"${prefix}0."
+prefix + "0."
 } else {
-"$base."
+base + "."
 }
 }
 private fun appendOperator(base: String, op: String): String {
-if (base.isEmpty()) return if (op == "-") "-" else "0$op"
+if (base.isEmpty()) return if (op == "-") "-" else "0" + op
 val last = base.last()
-if (last == '(') return if (op == "-") "$base-" else base
+if (last == '(') return if (op == "-") base + "-" else base
 if (last.toString() in operators) {
 if (base.length == 1 && base == "-") return base
-if (base.length >= 2 && base[base.length - 2] == '(' && last == '-') return base
+if (base.length >= 2 && base.get(base.length - 2) == '(' && last == '-') return base
 return base.dropLast(1) + op
 }
 return base + op
@@ -139,15 +139,15 @@ val balance = base.count { it == '(' } - base.count { it == ')' }
 if (balance <= 0 || base.isEmpty()) return base
 val last = base.last()
 if (last == '(' || last.toString() in operators) return base
-return "$base)"
+return base + ")"
 }
 private fun evaluate(expr: String): Double? {
 val tokens = tokenize(expr) ?: return null
 val rpn = toRpn(tokens) ?: return null
-val stack = ArrayDeque()
+val stack = ArrayDeque<Double>()
 for (tok in rpn) {
 when {
-tok[0].isDigit() || tok[0] == '.' -> {
+tok.first().isDigit() || tok.first() == '.' -> {
 val num = tok.toDoubleOrNull() ?: return null
 stack.addLast(num)
 }
@@ -182,20 +182,20 @@ if (stack.size != 1) return null
 val result = stack.last()
 return if (result.isFinite()) result else null
 }
-private fun tokenize(expr: String): List? {
-val result = mutableListOf()
+private fun tokenize(expr: String): List<String>? {
+val result = mutableListOf<String>()
 var i = 0
 while (i < expr.length) {
-val c = expr[i]
+val c = expr.get(i)
 when {
 c.isDigit() || c == '.' -> {
 val start = i
-while (i < expr.length && (expr[i].isDigit() || expr[i] == '.')) i++
+while (i < expr.length && (expr.get(i).isDigit() || expr.get(i) == '.')) i++
 result.add(expr.substring(start, i))
 }
 c.isLetter() -> {
 val start = i
-while (i < expr.length && expr[i].isLetter()) i++
+while (i < expr.length && expr.get(i).isLetter()) i++
 val word = expr.substring(start, i)
 if (word !in functions) return null
 result.add(word)
@@ -222,12 +222,12 @@ private fun precedence(op: String): Int = when (op) {
 else -> 0
 }
 private fun isRightAssociative(op: String): Boolean = op == "^" || op == "u-"
-private fun toRpn(tokens: List): List? {
-val output = mutableListOf()
-val ops = ArrayDeque()
+private fun toRpn(tokens: List<String>): List<String>? {
+val output = mutableListOf<String>()
+val ops = ArrayDeque<String>()
 for (tok in tokens) {
 when {
-tok[0].isDigit() || tok[0] == '.' -> output.add(tok)
+tok.first().isDigit() || tok.first() == '.' -> output.add(tok)
 tok == "!" || tok == "%" -> output.add(tok)
 tok in functions || tok == "(" -> ops.addLast(tok)
 tok in operators || tok == "u-" -> {
